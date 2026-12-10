@@ -40,6 +40,10 @@
   <!-- Chart.js CDN -->
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js"></script>
 
+  <!-- Supabase JS v2 CDN & Cloud Config -->
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="config.js"></script>
+
   <style>
     body {
       background-color: #f4f6f9;
@@ -184,14 +188,30 @@
           </div>
         </div>
 
-        <!-- Database Management Toolbar -->
+        <!-- Database & Cloud Sync Toolbar -->
         <div class="flex flex-wrap items-center gap-2">
-          <div class="hidden xl:flex items-center gap-1.5 text-xs text-slate-500 bg-slate-100 px-2.5 py-1.5 rounded-md border border-slate-200 mr-1" title="Persistencia automática en almacenamiento local del navegador">
-            <svg class="w-3.5 h-3.5 text-emerald-600" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
-              <path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7" />
-            </svg>
+          <!-- Cloud / Local Status Pill -->
+          <div id="cloud-status-pill" class="inline-flex items-center gap-1.5 text-xs font-medium px-2.5 py-1.5 rounded-md border bg-slate-100 text-slate-600 border-slate-200" title="Estado de almacenamiento y sincronización">
+            <span id="cloud-status-dot" class="w-2 h-2 rounded-full bg-slate-400"></span>
+            <span id="cloud-status-text">Modo Local</span>
+            <span class="text-slate-300">|</span>
             <span>Paros: <strong id="header-total-records" class="font-mono text-slate-800">0</strong> · Turnos: <strong id="header-total-prod" class="font-mono text-slate-800">0</strong></span>
           </div>
+
+          <!-- Cloud Sync & Migration Controls (shown when signed in to Supabase) -->
+          <button id="btn-sync-now" type="button" class="hidden inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium rounded-lg border border-clinical-200 bg-clinical-50 text-clinical-700 hover:bg-clinical-100 transition cursor-pointer" title="Sincronizar ahora con Supabase">
+            <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
+            </svg>
+            Sincronizar
+          </button>
+
+          <button id="btn-migrate-local" type="button" class="hidden inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold rounded-lg border border-amber-300 bg-amber-50 text-amber-800 hover:bg-amber-100 transition cursor-pointer" title="Subir registros guardados localmente a la base de datos compartida en la nube">
+            <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M7 16a4 4 0 01-.88-7.903A5 5 0 1115.9 6L16 6a5 5 0 011 9.9M15 13l-3-3m0 0l-3 3m3-3v12" />
+            </svg>
+            Subir locales
+          </button>
 
           <button id="btn-export-csv" type="button" class="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg border border-slate-300 bg-white text-slate-700 hover:bg-slate-50 hover:border-slate-400 transition cursor-pointer">
             <svg class="w-3.5 h-3.5 text-clinical-600" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
@@ -220,6 +240,14 @@
                 <path stroke-linecap="round" stroke-linejoin="round" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
               </svg>
               Limpiar Datos
+            </button>
+          </div>
+
+          <!-- Authenticated User Pill -->
+          <div id="user-session-bar" class="hidden inline-flex items-center gap-2 pl-2.5 pr-1.5 py-1 rounded-lg bg-slate-900 text-white text-xs">
+            <span id="header-user-email" class="font-mono text-[11px] max-w-[160px] truncate" title="Usuario autenticado">—</span>
+            <button id="btn-logout" type="button" class="px-2 py-0.5 rounded bg-slate-700 hover:bg-red-600 text-[11px] font-medium transition cursor-pointer">
+              Salir
             </button>
           </div>
         </div>
@@ -1465,6 +1493,60 @@
     </div>
   </div>
 
+  <!-- ==================== AUTH OVERLAY (SUPABASE LOGIN / SIGN-UP) ==================== -->
+  <div id="auth-overlay" class="hidden fixed inset-0 z-50 bg-slate-900/70 backdrop-blur-sm overflow-y-auto" aria-modal="true" role="dialog">
+    <div class="flex min-h-full items-center justify-center p-4">
+      <div class="w-full max-w-md bg-white rounded-2xl shadow-2xl border border-slate-200 overflow-hidden animate-fade">
+        <div class="px-6 pt-6 pb-5 bg-slate-50 border-b border-slate-200 text-center">
+          <div class="inline-flex items-center gap-2.5 px-3 py-1.5 rounded-lg bg-white border border-slate-200 shadow-sm mb-3">
+            <div class="leading-none text-left">
+              <div class="text-lg font-extrabold tracking-tight text-slate-800">
+                KAIZEN<span class="text-emerald-500">Q</span>
+              </div>
+              <div class="text-[8.5px] font-semibold tracking-[0.18em] text-slate-500 mt-0.5 uppercase">
+                Software &amp; Calidad
+              </div>
+            </div>
+          </div>
+          <h2 class="text-base font-bold text-slate-900">Acceso al Sistema MES · Paros &amp; OEE</h2>
+          <p class="text-xs text-slate-500 mt-1">Inicie sesión para consultar y registrar datos compartidos en la nube (trazabilidad GMP / ALCOA+).</p>
+        </div>
+
+        <div class="p-6">
+          <div class="grid grid-cols-2 rounded-lg bg-slate-100 p-1 border border-slate-200 mb-5">
+            <button id="auth-tab-login" type="button" class="py-1.5 text-xs font-semibold rounded-md bg-white text-clinical-700 shadow-sm transition cursor-pointer">
+              Iniciar Sesión
+            </button>
+            <button id="auth-tab-signup" type="button" class="py-1.5 text-xs font-medium rounded-md text-slate-600 hover:text-slate-900 transition cursor-pointer">
+              Crear Cuenta
+            </button>
+          </div>
+
+          <div id="auth-error-banner" class="hidden mb-4 p-3 rounded-lg bg-red-50 border border-red-200 text-xs text-red-700"></div>
+          <div id="auth-info-banner" class="hidden mb-4 p-3 rounded-lg bg-emerald-50 border border-emerald-200 text-xs text-emerald-800"></div>
+
+          <form id="form-auth" class="space-y-4">
+            <div>
+              <label for="auth-email" class="block text-xs font-semibold text-slate-700 mb-1">Correo electrónico</label>
+              <input id="auth-email" type="email" required autocomplete="email" placeholder="nombre@empresa.com" class="mes-input" />
+            </div>
+            <div>
+              <label for="auth-password" class="block text-xs font-semibold text-slate-700 mb-1">Contraseña</label>
+              <input id="auth-password" type="password" required minlength="6" autocomplete="current-password" placeholder="Mínimo 6 caracteres" class="mes-input" />
+            </div>
+            <button id="btn-auth-submit" type="submit" class="w-full py-2.5 px-4 rounded-lg bg-clinical-600 hover:bg-clinical-700 text-white text-sm font-semibold shadow-sm transition cursor-pointer">
+              Iniciar Sesión
+            </button>
+          </form>
+
+          <p class="mt-4 text-[11px] text-slate-400 text-center">
+            Protegido con Supabase Auth y políticas Row Level Security (PostgreSQL).
+          </p>
+        </div>
+      </div>
+    </div>
+  </div>
+
   <!-- Toast Notification Container -->
   <div id="toast-container" class="fixed bottom-4 right-4 z-50 flex flex-col gap-2 max-w-sm w-full pointer-events-none"></div>
 
@@ -1472,7 +1554,7 @@
   <footer class="border-t border-slate-200 bg-white mt-8">
     <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-3 flex flex-col sm:flex-row items-center justify-between gap-2 text-xs text-slate-400">
       <span>KaizenQ · Software &amp; Calidad — Control de Tiempos Muertos &amp; OEE (GMP / Lean Six Sigma)</span>
-      <span>Almacenamiento 100% local en el navegador (<code class="font-mono text-slate-500">localStorage</code>) · Exportación UTF-8</span>
+      <span id="footer-storage-mode">Modo local (<code class="font-mono text-slate-500">localStorage</code>) · Exportación UTF-8</span>
     </div>
   </footer>
 
@@ -1567,6 +1649,16 @@
           oeeVolume: null,
           oeeTrend: null
         },
+        cloud: {
+          enabled: false,
+          client: null,
+          user: null,
+          channel: null,
+          authMode: 'login',
+          syncTimer: null,
+          pendingLocalParos: [],
+          pendingLocalProd: []
+        },
         pendingConfirmAction: null
       };
 
@@ -1623,7 +1715,17 @@
         if (window.crypto && typeof window.crypto.randomUUID === 'function') {
           return window.crypto.randomUUID();
         }
-        return 'evt-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 8);
+        // RFC-4122 v4 fallback compatible with PostgreSQL uuid columns
+        return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (c) => {
+          const r = (Math.random() * 16) | 0;
+          const v = c === 'x' ? r : (r & 0x3) | 0x8;
+          return v.toString(16);
+        });
+      }
+
+      const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+      function ensureUuid(id) {
+        return UUID_RE.test(String(id || '')) ? String(id) : generateId();
       }
 
       function escapeHtml(str) {
@@ -1690,7 +1792,9 @@
           horaInicio: String(obj.horaInicio || '00:00').trim(),
           horaFin: String(obj.horaFin || '00:00').trim(),
           duracion: Math.round(duracion),
-          accionCorrectiva: String(obj.accionCorrectiva || '').trim()
+          accionCorrectiva: String(obj.accionCorrectiva || '').trim(),
+          createdBy: String(obj.createdBy || '').trim(),
+          updatedBy: String(obj.updatedBy || '').trim()
         };
       }
 
@@ -1771,7 +1875,8 @@
         'Hora_Inicio',
         'Hora_Fin',
         'Duracion_Minutos',
-        'Accion_Correctiva'
+        'Accion_Correctiva',
+        'Registrado_Por'
       ];
 
       function escapeCsvField(value) {
@@ -1854,7 +1959,8 @@
             r.horaInicio,
             r.horaFin,
             r.duracion,
-            r.accionCorrectiva
+            r.accionCorrectiva,
+            r.createdBy || ''
           ].map(escapeCsvField).join(','))
         ];
 
@@ -1911,7 +2017,7 @@
             };
 
             const existingSigs = new Set(state.records.map(buildRecordSignature));
-            let added = 0;
+            const toInsert = [];
             let duplicates = 0;
             let invalid = 0;
 
@@ -1943,7 +2049,9 @@
                 horaInicio,
                 horaFin,
                 duracion,
-                accionCorrectiva: getVal(colMap.accionCorrectiva)
+                accionCorrectiva: getVal(colMap.accionCorrectiva),
+                createdBy: DataStore.currentActor(),
+                updatedBy: DataStore.currentActor()
               });
 
               if (!candidate) {
@@ -1958,18 +2066,21 @@
               }
 
               existingSigs.add(sig);
-              state.records.push(candidate);
-              added++;
+              toInsert.push(candidate);
             }
 
-            saveRecordsToStorage();
-            refreshFilterDropdowns();
-            renderAll();
+            DataStore.bulkInsertDowntime(toInsert).then(() => {
+              refreshFilterDropdowns();
+              renderAll();
 
-            const msgParts = [`${added} importados`];
-            if (duplicates > 0) msgParts.push(`${duplicates} duplicados omitidos`);
-            if (invalid > 0) msgParts.push(`${invalid} filas inválidas`);
-            showToast(`Importación CSV completada: ${msgParts.join(', ')}.`, added > 0 ? 'success' : 'warning');
+              const msgParts = [`${toInsert.length} importados`];
+              if (duplicates > 0) msgParts.push(`${duplicates} duplicados omitidos`);
+              if (invalid > 0) msgParts.push(`${invalid} filas inválidas`);
+              showToast(`Importación CSV completada: ${msgParts.join(', ')}.`, toInsert.length > 0 ? 'success' : 'warning');
+            }).catch((err) => {
+              console.error(err);
+              showToast(`Error al guardar importación en la nube: ${err.message || err}`, 'error');
+            });
           } catch (err) {
             console.error(err);
             showToast('No se pudo procesar el archivo CSV. Verifique el formato.', 'error');
@@ -2498,6 +2609,9 @@
                 ${r.accionCorrectiva
                   ? `<p class="text-[11px] text-slate-500 mt-1 italic"><span class="not-italic font-semibold text-slate-600">CAPA/Obs:</span> ${escapeHtml(r.accionCorrectiva)}</p>`
                   : ''}
+                ${r.createdBy
+                  ? `<p class="text-[10px] text-slate-400 mt-1 font-mono">Reg: ${escapeHtml(r.createdBy)}${r.updatedBy && r.updatedBy !== r.createdBy ? ` · Ed: ${escapeHtml(r.updatedBy)}` : ''}</p>`
+                  : ''}
               </td>
               <td class="px-4 py-3 whitespace-nowrap text-right align-top">
                 <div class="font-mono font-bold text-sm text-slate-900 tabular-nums">${r.duracion} min</div>
@@ -2768,46 +2882,51 @@
       }
 
       /* ---------------- ACTION HANDLERS ---------------- */
-      function loadDemoDataAction() {
+      async function loadDemoDataAction() {
+        const actor = DataStore.currentActor();
         const demoRecords = buildDemoRecords();
         const existingSigs = new Set(state.records.map(buildRecordSignature));
-        let addedParos = 0;
+        const newParos = [];
 
         demoRecords.forEach(rec => {
           const sig = buildRecordSignature(rec);
           if (!existingSigs.has(sig)) {
             existingSigs.add(sig);
-            state.records.push(rec);
-            addedParos++;
+            newParos.push({ ...rec, createdBy: actor, updatedBy: actor });
           }
         });
 
         const demoProd = buildDemoProductivityRecords();
         const existingProdSigs = new Set(state.productivityRecords.map(buildProductivitySignature));
-        let addedProd = 0;
+        const newProd = [];
 
         demoProd.forEach(rec => {
           const sig = buildProductivitySignature(rec);
           if (!existingProdSigs.has(sig)) {
             existingProdSigs.add(sig);
-            state.productivityRecords.push(rec);
-            addedProd++;
+            newProd.push({ ...rec, createdBy: actor, updatedBy: actor });
           }
         });
 
-        saveRecordsToStorage();
-        saveProductivityToStorage();
-        refreshFilterDropdowns();
-        applyQuickDatePreset('all');
-        applyOeeDatePreset('all');
+        try {
+          if (newParos.length > 0) await DataStore.bulkInsertDowntime(newParos);
+          if (newProd.length > 0) await DataStore.bulkInsertProductivity(newProd);
 
-        if (state.activeTab === 'register') switchTab('dashboard');
-        if (state.activeTab === 'productivity') switchTab('oee-dashboard');
+          refreshFilterDropdowns();
+          applyQuickDatePreset('all');
+          applyOeeDatePreset('all');
 
-        if (addedParos > 0 || addedProd > 0) {
-          showToast(`Datos demo cargados: ${addedParos} paros y ${addedProd} turnos de productividad OEE.`, 'success');
-        } else {
-          showToast('Los datos demo (paros y productividad) ya están cargados.', 'info');
+          if (state.activeTab === 'register') switchTab('dashboard');
+          if (state.activeTab === 'productivity') switchTab('oee-dashboard');
+
+          if (newParos.length > 0 || newProd.length > 0) {
+            showToast(`Datos demo cargados: ${newParos.length} paros y ${newProd.length} turnos OEE.`, 'success');
+          } else {
+            showToast('Los datos demo (paros y productividad) ya están cargados.', 'info');
+          }
+        } catch (err) {
+          console.error(err);
+          showToast(`Error al cargar datos demo: ${err.message || err}`, 'error');
         }
       }
 
@@ -2815,20 +2934,23 @@
         const totalParos = state.records.length;
         const totalProd = state.productivityRecords.length;
         if (totalParos === 0 && totalProd === 0) {
-          showToast('La base de datos local ya está vacía.', 'info');
+          showToast('La base de datos ya está vacía.', 'info');
           return;
         }
+        const scopeLabel = DataStore.isCloudActive() ? 'en la nube compartida (Supabase)' : 'en este navegador';
         openConfirmModal(
-          'Limpiar Base de Datos Local',
-          `Esta acción eliminará permanentemente ${totalParos} registro(s) de paros y ${totalProd} registro(s) de productividad OEE almacenados en este navegador. Se recomienda exportar respaldos CSV antes de continuar.`,
-          () => {
-            state.records = [];
-            state.productivityRecords = [];
-            saveRecordsToStorage();
-            saveProductivityToStorage();
-            refreshFilterDropdowns();
-            renderAll();
-            showToast('Todos los registros locales (paros y productividad) han sido eliminados.', 'warning');
+          DataStore.isCloudActive() ? 'Limpiar Base de Datos en la Nube' : 'Limpiar Base de Datos Local',
+          `Esta acción eliminará permanentemente ${totalParos} registro(s) de paros y ${totalProd} registro(s) de productividad OEE almacenados ${scopeLabel}. Se recomienda exportar respaldos CSV antes de continuar.`,
+          async () => {
+            try {
+              await DataStore.clearAll();
+              refreshFilterDropdowns();
+              renderAll();
+              showToast('Todos los registros (paros y productividad) han sido eliminados.', 'warning');
+            } catch (err) {
+              console.error(err);
+              showToast(`Error al limpiar registros: ${err.message || err}`, 'error');
+            }
           }
         );
       }
@@ -2884,7 +3006,9 @@
           cantidadTeorica: Math.round(cantidadTeorica),
           cantidadReal: Math.round(cantidadReal),
           piezasRechazadas: Math.min(Math.round(cantidadReal), piezasRechazadas),
-          observaciones: String(obj.observaciones || '').trim()
+          observaciones: String(obj.observaciones || '').trim(),
+          createdBy: String(obj.createdBy || '').trim(),
+          updatedBy: String(obj.updatedBy || '').trim()
         };
       }
 
@@ -3143,7 +3267,8 @@
         'Cantidad_Teorica',
         'Cantidad_Real',
         'Piezas_Rechazadas',
-        'Observaciones'
+        'Observaciones',
+        'Registrado_Por'
       ];
 
       function exportProductivityToCsv() {
@@ -3167,7 +3292,8 @@
             r.cantidadTeorica,
             r.cantidadReal,
             r.piezasRechazadas,
-            r.observaciones
+            r.observaciones,
+            r.createdBy || ''
           ].map(escapeCsvField).join(','))
         ];
 
@@ -3224,7 +3350,7 @@
             };
 
             const existingSigs = new Set(state.productivityRecords.map(buildProductivitySignature));
-            let added = 0;
+            const toInsert = [];
             let duplicates = 0;
             let invalid = 0;
 
@@ -3256,7 +3382,9 @@
                 cantidadTeorica: teorica,
                 cantidadReal: Number(getVal(colMap.cantidadReal)),
                 piezasRechazadas: Number(getVal(colMap.piezasRechazadas)) || 0,
-                observaciones: getVal(colMap.observaciones)
+                observaciones: getVal(colMap.observaciones),
+                createdBy: DataStore.currentActor(),
+                updatedBy: DataStore.currentActor()
               });
 
               if (!candidate) {
@@ -3269,18 +3397,21 @@
                 continue;
               }
               existingSigs.add(sig);
-              state.productivityRecords.push(candidate);
-              added++;
+              toInsert.push(candidate);
             }
 
-            saveProductivityToStorage();
-            refreshFilterDropdowns();
-            renderAll();
+            DataStore.bulkInsertProductivity(toInsert).then(() => {
+              refreshFilterDropdowns();
+              renderAll();
 
-            const parts = [`${added} importados`];
-            if (duplicates > 0) parts.push(`${duplicates} duplicados omitidos`);
-            if (invalid > 0) parts.push(`${invalid} inválidos`);
-            showToast(`Importación CSV OEE: ${parts.join(', ')}.`, added > 0 ? 'success' : 'warning');
+              const parts = [`${toInsert.length} importados`];
+              if (duplicates > 0) parts.push(`${duplicates} duplicados omitidos`);
+              if (invalid > 0) parts.push(`${invalid} inválidos`);
+              showToast(`Importación CSV OEE: ${parts.join(', ')}.`, toInsert.length > 0 ? 'success' : 'warning');
+            }).catch((err) => {
+              console.error(err);
+              showToast(`Error al importar productividad en la nube: ${err.message || err}`, 'error');
+            });
           } catch (err) {
             console.error(err);
             showToast('No se pudo procesar el archivo CSV de productividad.', 'error');
@@ -3797,6 +3928,7 @@
                 <div class="text-slate-600 mt-0.5">${escapeHtml(r.equipo)}</div>
                 ${r.lote ? `<span class="inline-block mt-1 px-1.5 py-0.5 rounded bg-slate-100 text-slate-700 border border-slate-200 font-mono text-[11px] font-semibold">Lote: ${escapeHtml(r.lote)}</span>` : ''}
                 ${r.observaciones ? `<p class="text-[11px] text-slate-400 mt-1 italic max-w-xs">${escapeHtml(r.observaciones)}</p>` : ''}
+                ${r.createdBy ? `<p class="text-[10px] text-slate-400 mt-1 font-mono">Reg: ${escapeHtml(r.createdBy)}${r.updatedBy && r.updatedBy !== r.createdBy ? ` · Ed: ${escapeHtml(r.updatedBy)}` : ''}</p>` : ''}
               </td>
               <td class="px-4 py-3 whitespace-nowrap text-right align-top font-mono">
                 <div class="text-slate-800 font-medium">${escapeHtml(r.horaInicio)} – ${escapeHtml(r.horaFin)} (Disp: ${m.tiempoDisponible}m)</div>
@@ -4152,7 +4284,7 @@
         bindTimeDurationPair('edit-hora-inicio', 'edit-hora-fin', 'edit-duracion', null);
 
         // Register Form Submit
-        document.getElementById('form-register').addEventListener('submit', (e) => {
+        document.getElementById('form-register').addEventListener('submit', async (e) => {
           e.preventDefault();
           const errBanner = document.getElementById('register-error-banner');
           const res = validateAndExtractForm('reg');
@@ -4164,17 +4296,22 @@
           }
           errBanner.classList.add('hidden');
 
-          const newRecord = { id: generateId(), ...res.data };
-          state.records.push(newRecord);
-          saveRecordsToStorage();
-          refreshFilterDropdowns();
+          const actor = DataStore.currentActor();
+          const newRecord = { id: generateId(), ...res.data, createdBy: actor, updatedBy: actor };
+          try {
+            await DataStore.createDowntime(newRecord);
+            refreshFilterDropdowns();
 
-          document.getElementById('form-register').reset();
-          document.getElementById('reg-fecha').value = getTodayISO();
-          initRegisterFormDefaults();
+            document.getElementById('form-register').reset();
+            document.getElementById('reg-fecha').value = getTodayISO();
+            initRegisterFormDefaults();
 
-          showToast(`Paro registrado (${newRecord.tipoParo} · ${newRecord.duracion} min · ${newRecord.equipo}).`, 'success');
-          switchTab('dashboard');
+            showToast(`Paro registrado (${newRecord.tipoParo} · ${newRecord.duracion} min · ${newRecord.equipo}).`, 'success');
+            switchTab('dashboard');
+          } catch (err) {
+            console.error(err);
+            showToast(`Error al guardar paro: ${err.message || err}`, 'error');
+          }
         });
 
         document.getElementById('btn-reset-form').addEventListener('click', () => {
@@ -4200,12 +4337,16 @@
             openConfirmModal(
               'Eliminar Registro de Paro',
               `¿Desea eliminar el evento del ${formatDisplayDate(rec.fecha)} en ${rec.equipo} (Lote ${rec.lote}, ${rec.duracion} min)? Esta acción actualizará las gráficas y el OEE inmediatamente.`,
-              () => {
-                state.records = state.records.filter(r => r.id !== id);
-                saveRecordsToStorage();
-                refreshFilterDropdowns();
-                renderAll();
-                showToast('Registro eliminado correctamente.', 'warning');
+              async () => {
+                try {
+                  await DataStore.deleteDowntime(id);
+                  refreshFilterDropdowns();
+                  renderAll();
+                  showToast('Registro eliminado correctamente.', 'warning');
+                } catch (err) {
+                  console.error(err);
+                  showToast(`Error al eliminar registro: ${err.message || err}`, 'error');
+                }
               }
             );
           }
@@ -4214,7 +4355,7 @@
         // Edit Downtime Form Submit & Close
         document.getElementById('btn-close-edit-modal').addEventListener('click', closeEditModal);
         document.getElementById('btn-cancel-edit').addEventListener('click', closeEditModal);
-        document.getElementById('form-edit').addEventListener('submit', (e) => {
+        document.getElementById('form-edit').addEventListener('submit', async (e) => {
           e.preventDefault();
           const errBanner = document.getElementById('edit-error-banner');
           const res = validateAndExtractForm('edit');
@@ -4226,14 +4367,24 @@
           errBanner.classList.add('hidden');
 
           const id = document.getElementById('edit-id').value;
-          const idx = state.records.findIndex(r => r.id === id);
-          if (idx !== -1) {
-            state.records[idx] = { id, ...res.data };
-            saveRecordsToStorage();
-            refreshFilterDropdowns();
-            renderAll();
-            closeEditModal();
-            showToast('Registro actualizado y gráficas recalculadas.', 'success');
+          const existing = state.records.find(r => r.id === id);
+          if (existing) {
+            const updated = {
+              id,
+              ...res.data,
+              createdBy: existing.createdBy || DataStore.currentActor(),
+              updatedBy: DataStore.currentActor()
+            };
+            try {
+              await DataStore.updateDowntime(updated);
+              refreshFilterDropdowns();
+              renderAll();
+              closeEditModal();
+              showToast('Registro actualizado y gráficas recalculadas.', 'success');
+            } catch (err) {
+              console.error(err);
+              showToast(`Error al actualizar registro: ${err.message || err}`, 'error');
+            }
           }
         });
 
@@ -4347,7 +4498,7 @@
         });
 
         // Productivity Form Submit
-        document.getElementById('form-productivity').addEventListener('submit', (e) => {
+        document.getElementById('form-productivity').addEventListener('submit', async (e) => {
           e.preventDefault();
           const errBanner = document.getElementById('prod-error-banner');
           const res = validateAndExtractProdForm('prod');
@@ -4359,18 +4510,23 @@
           }
           errBanner.classList.add('hidden');
 
-          const newRec = { id: generateId(), ...res.data };
-          state.productivityRecords.push(newRec);
-          saveProductivityToStorage();
-          refreshFilterDropdowns();
+          const actor = DataStore.currentActor();
+          const newRec = { id: generateId(), ...res.data, createdBy: actor, updatedBy: actor };
+          try {
+            await DataStore.createProductivity(newRec);
+            refreshFilterDropdowns();
 
-          const oeeRes = computeShiftOEE(newRec);
-          document.getElementById('form-productivity').reset();
-          initProductivityFormDefaults();
-          renderOeeAll();
+            const oeeRes = computeShiftOEE(newRec);
+            document.getElementById('form-productivity').reset();
+            initProductivityFormDefaults();
+            renderOeeAll();
 
-          showToast(`Turno guardado (${newRec.area} · Lote ${newRec.lote} · OEE ${oeeRes.oee.toFixed(1)}%).`, 'success');
-          switchTab('oee-dashboard');
+            showToast(`Turno guardado (${newRec.area} · Lote ${newRec.lote} · OEE ${oeeRes.oee.toFixed(1)}%).`, 'success');
+            switchTab('oee-dashboard');
+          } catch (err) {
+            console.error(err);
+            showToast(`Error al guardar productividad: ${err.message || err}`, 'error');
+          }
         });
 
         document.getElementById('btn-reset-prod-form').addEventListener('click', () => {
@@ -4395,12 +4551,16 @@
             openConfirmModal(
               'Eliminar Registro de Productividad',
               `¿Desea eliminar el turno del ${formatDisplayDate(rec.fecha)} (${rec.turno}) en ${rec.area} / ${rec.equipo}? El OEE se recalculará al instante.`,
-              () => {
-                state.productivityRecords = state.productivityRecords.filter(r => r.id !== id);
-                saveProductivityToStorage();
-                refreshFilterDropdowns();
-                renderOeeAll();
-                showToast('Registro de productividad eliminado.', 'warning');
+              async () => {
+                try {
+                  await DataStore.deleteProductivity(id);
+                  refreshFilterDropdowns();
+                  renderOeeAll();
+                  showToast('Registro de productividad eliminado.', 'warning');
+                } catch (err) {
+                  console.error(err);
+                  showToast(`Error al eliminar turno: ${err.message || err}`, 'error');
+                }
               }
             );
           }
@@ -4422,7 +4582,7 @@
 
         document.getElementById('btn-close-edit-prod-modal').addEventListener('click', closeEditProdModal);
         document.getElementById('btn-cancel-edit-prod').addEventListener('click', closeEditProdModal);
-        document.getElementById('form-edit-prod').addEventListener('submit', (e) => {
+        document.getElementById('form-edit-prod').addEventListener('submit', async (e) => {
           e.preventDefault();
           const errBanner = document.getElementById('edit-prod-error-banner');
           const res = validateAndExtractProdForm('edit-prod');
@@ -4434,28 +4594,549 @@
           errBanner.classList.add('hidden');
 
           const id = document.getElementById('edit-prod-id').value;
-          const idx = state.productivityRecords.findIndex(r => r.id === id);
-          if (idx !== -1) {
-            state.productivityRecords[idx] = { id, ...res.data };
+          const existing = state.productivityRecords.find(r => r.id === id);
+          if (existing) {
+            const updated = {
+              id,
+              ...res.data,
+              createdBy: existing.createdBy || DataStore.currentActor(),
+              updatedBy: DataStore.currentActor()
+            };
+            try {
+              await DataStore.updateProductivity(updated);
+              refreshFilterDropdowns();
+              renderOeeAll();
+              closeEditProdModal();
+              showToast('Productividad actualizada y OEE recalculado.', 'success');
+            } catch (err) {
+              console.error(err);
+              showToast(`Error al actualizar productividad: ${err.message || err}`, 'error');
+            }
+          }
+        });
+      }
+
+      /* ==================== SUPABASE CLOUD ADAPTER, AUTH & REALTIME ==================== */
+      function toDbDowntime(rec, actor) {
+        return {
+          id: ensureUuid(rec.id),
+          fecha: rec.fecha,
+          turno: rec.turno,
+          linea: rec.linea,
+          lote: rec.lote || '',
+          equipo: rec.equipo,
+          tipo_paro: rec.tipoParo || 'No programado',
+          categoria: rec.categoria,
+          motivo: rec.motivo,
+          hora_inicio: rec.horaInicio,
+          hora_fin: rec.horaFin,
+          duracion: Math.round(Number(rec.duracion) || 1),
+          accion_correctiva: rec.accionCorrectiva || '',
+          created_by: rec.createdBy || actor || '',
+          updated_by: actor || rec.updatedBy || rec.createdBy || ''
+        };
+      }
+
+      function fromDbDowntime(row) {
+        if (!row) return null;
+        return sanitizeRecord({
+          id: row.id,
+          fecha: String(row.fecha || '').slice(0, 10),
+          turno: row.turno,
+          linea: row.linea,
+          lote: row.lote,
+          equipo: row.equipo,
+          tipoParo: row.tipo_paro,
+          categoria: row.categoria,
+          motivo: row.motivo,
+          horaInicio: row.hora_inicio,
+          horaFin: row.hora_fin,
+          duracion: row.duracion,
+          accionCorrectiva: row.accion_correctiva,
+          createdBy: row.created_by,
+          updatedBy: row.updated_by
+        });
+      }
+
+      function toDbProductivity(rec, actor) {
+        return {
+          id: ensureUuid(rec.id),
+          fecha: rec.fecha,
+          turno: rec.turno,
+          hora_inicio: rec.horaInicio,
+          hora_fin: rec.horaFin,
+          duracion_turno_min: Math.round(Number(rec.duracionTurnoMin) || 480),
+          area: rec.area,
+          equipo: rec.equipo,
+          lote: rec.lote || '',
+          ppm: Number(rec.ppm),
+          cantidad_teorica: Math.round(Number(rec.cantidadTeorica)),
+          cantidad_real: Math.round(Number(rec.cantidadReal)),
+          piezas_rechazadas: Math.max(0, Math.round(Number(rec.piezasRechazadas) || 0)),
+          observaciones: rec.observaciones || '',
+          created_by: rec.createdBy || actor || '',
+          updated_by: actor || rec.updatedBy || rec.createdBy || ''
+        };
+      }
+
+      function fromDbProductivity(row) {
+        if (!row) return null;
+        return sanitizeProductivityRecord({
+          id: row.id,
+          fecha: String(row.fecha || '').slice(0, 10),
+          turno: row.turno,
+          horaInicio: row.hora_inicio,
+          horaFin: row.hora_fin,
+          duracionTurnoMin: row.duracion_turno_min,
+          area: row.area,
+          equipo: row.equipo,
+          lote: row.lote,
+          ppm: row.ppm,
+          cantidadTeorica: row.cantidad_teorica,
+          cantidadReal: row.cantidad_real,
+          piezasRechazadas: row.piezas_rechazadas,
+          observaciones: row.observaciones,
+          createdBy: row.created_by,
+          updatedBy: row.updated_by
+        });
+      }
+
+      function setCloudStatusUI(mode, labelText) {
+        const pill = document.getElementById('cloud-status-pill');
+        const dot = document.getElementById('cloud-status-dot');
+        const txt = document.getElementById('cloud-status-text');
+        const footer = document.getElementById('footer-storage-mode');
+        if (!pill || !dot || !txt) return;
+
+        if (mode === 'connected') {
+          pill.className = 'inline-flex items-center gap-1.5 text-xs font-medium px-2.5 py-1.5 rounded-md border bg-emerald-50 text-emerald-800 border-emerald-200';
+          dot.className = 'w-2 h-2 rounded-full bg-emerald-500';
+          txt.textContent = labelText || 'Nube · Tiempo real';
+          if (footer) footer.innerHTML = 'Nube compartida (<code class="font-mono text-emerald-700">Supabase PostgreSQL</code>) · Trazabilidad GMP ALCOA+';
+        } else if (mode === 'syncing') {
+          pill.className = 'inline-flex items-center gap-1.5 text-xs font-medium px-2.5 py-1.5 rounded-md border bg-amber-50 text-amber-800 border-amber-200';
+          dot.className = 'w-2 h-2 rounded-full bg-amber-500 animate-pulse';
+          txt.textContent = labelText || 'Sincronizando...';
+        } else if (mode === 'error') {
+          pill.className = 'inline-flex items-center gap-1.5 text-xs font-medium px-2.5 py-1.5 rounded-md border bg-red-50 text-red-700 border-red-200';
+          dot.className = 'w-2 h-2 rounded-full bg-red-500';
+          txt.textContent = labelText || 'Error de red';
+        } else {
+          pill.className = 'inline-flex items-center gap-1.5 text-xs font-medium px-2.5 py-1.5 rounded-md border bg-slate-100 text-slate-600 border-slate-200';
+          dot.className = 'w-2 h-2 rounded-full bg-slate-400';
+          txt.textContent = labelText || 'Modo Local';
+          if (footer) footer.innerHTML = 'Modo local (<code class="font-mono text-slate-500">localStorage</code>) · Configure <code class="font-mono text-slate-500">config.js</code> para nube';
+        }
+      }
+
+      const DataStore = {
+        isCloudActive() {
+          return Boolean(state.cloud.enabled && state.cloud.client && state.cloud.user);
+        },
+        currentActor() {
+          return (state.cloud.user && state.cloud.user.email) ? state.cloud.user.email : '';
+        },
+        async fetchAll({ silent = false, checkMigration = false } = {}) {
+          if (!this.isCloudActive()) {
+            state.records = loadRecordsFromStorage();
+            state.productivityRecords = loadProductivityFromStorage();
+            refreshFilterDropdowns();
+            renderAll();
+            return;
+          }
+
+          const preLocalParos = checkMigration ? loadRecordsFromStorage() : [];
+          const preLocalProd = checkMigration ? loadProductivityFromStorage() : [];
+
+          if (!silent) setCloudStatusUI('syncing', 'Sincronizando...');
+          try {
+            const [resParos, resProd] = await Promise.all([
+              state.cloud.client.from('downtime_events').select('*').order('fecha', { ascending: false }),
+              state.cloud.client.from('shift_productivity').select('*').order('fecha', { ascending: false })
+            ]);
+            if (resParos.error) throw resParos.error;
+            if (resProd.error) throw resProd.error;
+
+            state.records = (resParos.data || []).map(fromDbDowntime).filter(Boolean);
+            state.productivityRecords = (resProd.data || []).map(fromDbProductivity).filter(Boolean);
+
+            if (checkMigration) {
+              const cloudParoSigs = new Set(state.records.map(buildRecordSignature));
+              const cloudProdSigs = new Set(state.productivityRecords.map(buildProductivitySignature));
+              state.cloud.pendingLocalParos = preLocalParos.filter(r => !cloudParoSigs.has(buildRecordSignature(r)));
+              state.cloud.pendingLocalProd = preLocalProd.filter(r => !cloudProdSigs.has(buildProductivitySignature(r)));
+              updateMigrationButtonUI();
+            }
+
+            // Cache snapshot locally
+            saveRecordsToStorage();
             saveProductivityToStorage();
             refreshFilterDropdowns();
-            renderOeeAll();
-            closeEditProdModal();
-            showToast('Productividad actualizada y OEE recalculado.', 'success');
+            renderAll();
+            setCloudStatusUI('connected', 'Nube · Tiempo real');
+          } catch (err) {
+            console.error('Error sincronizando con Supabase:', err);
+            setCloudStatusUI('error', 'Sin conexión');
+            if (!silent) showToast(`Error al sincronizar con la nube: ${err.message || err}`, 'error');
           }
+        },
+        async createDowntime(rec) {
+          const normalized = { ...rec, id: ensureUuid(rec.id) };
+          if (this.isCloudActive()) {
+            const { error } = await state.cloud.client
+              .from('downtime_events')
+              .insert(toDbDowntime(normalized, this.currentActor()));
+            if (error) throw error;
+          }
+          state.records.push(normalized);
+          saveRecordsToStorage();
+          return normalized;
+        },
+        async updateDowntime(rec) {
+          if (this.isCloudActive()) {
+            const payload = toDbDowntime(rec, this.currentActor());
+            delete payload.id;
+            delete payload.created_by;
+            const { error } = await state.cloud.client
+              .from('downtime_events')
+              .update(payload)
+              .eq('id', rec.id);
+            if (error) throw error;
+          }
+          const idx = state.records.findIndex(r => r.id === rec.id);
+          if (idx !== -1) state.records[idx] = rec;
+          saveRecordsToStorage();
+        },
+        async deleteDowntime(id) {
+          if (this.isCloudActive()) {
+            const { error } = await state.cloud.client
+              .from('downtime_events')
+              .delete()
+              .eq('id', id);
+            if (error) throw error;
+          }
+          state.records = state.records.filter(r => r.id !== id);
+          saveRecordsToStorage();
+        },
+        async bulkInsertDowntime(list) {
+          if (!list || list.length === 0) return;
+          const actor = this.currentActor();
+          const normalized = list.map(r => ({ ...r, id: ensureUuid(r.id), createdBy: r.createdBy || actor, updatedBy: actor }));
+          if (this.isCloudActive()) {
+            const { error } = await state.cloud.client
+              .from('downtime_events')
+              .insert(normalized.map(r => toDbDowntime(r, actor)));
+            if (error) throw error;
+          }
+          state.records.push(...normalized);
+          saveRecordsToStorage();
+        },
+        async createProductivity(rec) {
+          const normalized = { ...rec, id: ensureUuid(rec.id) };
+          if (this.isCloudActive()) {
+            const { error } = await state.cloud.client
+              .from('shift_productivity')
+              .insert(toDbProductivity(normalized, this.currentActor()));
+            if (error) throw error;
+          }
+          state.productivityRecords.push(normalized);
+          saveProductivityToStorage();
+          return normalized;
+        },
+        async updateProductivity(rec) {
+          if (this.isCloudActive()) {
+            const payload = toDbProductivity(rec, this.currentActor());
+            delete payload.id;
+            delete payload.created_by;
+            const { error } = await state.cloud.client
+              .from('shift_productivity')
+              .update(payload)
+              .eq('id', rec.id);
+            if (error) throw error;
+          }
+          const idx = state.productivityRecords.findIndex(r => r.id === rec.id);
+          if (idx !== -1) state.productivityRecords[idx] = rec;
+          saveProductivityToStorage();
+        },
+        async deleteProductivity(id) {
+          if (this.isCloudActive()) {
+            const { error } = await state.cloud.client
+              .from('shift_productivity')
+              .delete()
+              .eq('id', id);
+            if (error) throw error;
+          }
+          state.productivityRecords = state.productivityRecords.filter(r => r.id !== id);
+          saveProductivityToStorage();
+        },
+        async bulkInsertProductivity(list) {
+          if (!list || list.length === 0) return;
+          const actor = this.currentActor();
+          const normalized = list.map(r => ({ ...r, id: ensureUuid(r.id), createdBy: r.createdBy || actor, updatedBy: actor }));
+          if (this.isCloudActive()) {
+            const { error } = await state.cloud.client
+              .from('shift_productivity')
+              .insert(normalized.map(r => toDbProductivity(r, actor)));
+            if (error) throw error;
+          }
+          state.productivityRecords.push(...normalized);
+          saveProductivityToStorage();
+        },
+        async clearAll() {
+          if (this.isCloudActive()) {
+            const [del1, del2] = await Promise.all([
+              state.cloud.client.from('downtime_events').delete().not('id', 'is', null),
+              state.cloud.client.from('shift_productivity').delete().not('id', 'is', null)
+            ]);
+            if (del1.error) throw del1.error;
+            if (del2.error) throw del2.error;
+          }
+          state.records = [];
+          state.productivityRecords = [];
+          saveRecordsToStorage();
+          saveProductivityToStorage();
+        }
+      };
+
+      function updateMigrationButtonUI() {
+        const btn = document.getElementById('btn-migrate-local');
+        if (!btn) return;
+        const total = state.cloud.pendingLocalParos.length + state.cloud.pendingLocalProd.length;
+        if (DataStore.isCloudActive() && total > 0) {
+          btn.classList.remove('hidden');
+          btn.textContent = `Subir locales (${total})`;
+        } else {
+          btn.classList.add('hidden');
+        }
+      }
+
+      async function migrateLocalToCloudAction() {
+        const paros = state.cloud.pendingLocalParos;
+        const prod = state.cloud.pendingLocalProd;
+        if (paros.length === 0 && prod.length === 0) return;
+
+        try {
+          setCloudStatusUI('syncing', 'Subiendo locales...');
+          if (paros.length > 0) await DataStore.bulkInsertDowntime(paros);
+          if (prod.length > 0) await DataStore.bulkInsertProductivity(prod);
+          const totalMoved = paros.length + prod.length;
+          state.cloud.pendingLocalParos = [];
+          state.cloud.pendingLocalProd = [];
+          updateMigrationButtonUI();
+          refreshFilterDropdowns();
+          renderAll();
+          setCloudStatusUI('connected', 'Nube · Tiempo real');
+          showToast(`Se subieron ${totalMoved} registro(s) locales a la nube compartida.`, 'success');
+        } catch (err) {
+          console.error(err);
+          setCloudStatusUI('error', 'Error al subir');
+          showToast(`Error migrando datos locales: ${err.message || err}`, 'error');
+        }
+      }
+
+      function subscribeRealtime() {
+        unsubscribeRealtime();
+        if (!DataStore.isCloudActive() || typeof state.cloud.client.channel !== 'function') return;
+
+        const scheduleRefresh = () => {
+          clearTimeout(state.cloud.syncTimer);
+          state.cloud.syncTimer = setTimeout(() => {
+            DataStore.fetchAll({ silent: true });
+          }, 350);
+        };
+
+        state.cloud.channel = state.cloud.client
+          .channel('kaizenq-realtime')
+          .on('postgres_changes', { event: '*', schema: 'public', table: 'downtime_events' }, scheduleRefresh)
+          .on('postgres_changes', { event: '*', schema: 'public', table: 'shift_productivity' }, scheduleRefresh)
+          .subscribe();
+      }
+
+      function unsubscribeRealtime() {
+        if (state.cloud.channel && state.cloud.client && typeof state.cloud.client.removeChannel === 'function') {
+          state.cloud.client.removeChannel(state.cloud.channel);
+        }
+        state.cloud.channel = null;
+      }
+
+      function translateAuthError(msg) {
+        const m = String(msg || '');
+        if (/Invalid login credentials/i.test(m)) return 'Correo o contraseña incorrectos.';
+        if (/Email not confirmed/i.test(m)) return 'Debe confirmar su correo electrónico (revise su bandeja de entrada) antes de iniciar sesión.';
+        if (/User already registered/i.test(m)) return 'Este correo ya está registrado. Cambie a la pestaña "Iniciar Sesión".';
+        if (/Password should be at least/i.test(m)) return 'La contraseña debe tener al menos 6 caracteres.';
+        return m || 'No se pudo completar la autenticación.';
+      }
+
+      function showAuthOverlay(show) {
+        const overlay = document.getElementById('auth-overlay');
+        if (!overlay) return;
+        overlay.classList.toggle('hidden', !show);
+      }
+
+      function updateSessionHeaderUI() {
+        const userBar = document.getElementById('user-session-bar');
+        const emailEl = document.getElementById('header-user-email');
+        const syncBtn = document.getElementById('btn-sync-now');
+
+        if (DataStore.isCloudActive()) {
+          userBar.classList.remove('hidden');
+          emailEl.textContent = state.cloud.user.email || 'Usuario';
+          syncBtn.classList.remove('hidden');
+        } else {
+          userBar.classList.add('hidden');
+          syncBtn.classList.add('hidden');
+          updateMigrationButtonUI();
+        }
+      }
+
+      function bindCloudAuthEvents() {
+        const tabLogin = document.getElementById('auth-tab-login');
+        const tabSignup = document.getElementById('auth-tab-signup');
+        const submitBtn = document.getElementById('btn-auth-submit');
+        const errBanner = document.getElementById('auth-error-banner');
+        const infoBanner = document.getElementById('auth-info-banner');
+
+        const setAuthMode = (mode) => {
+          state.cloud.authMode = mode;
+          errBanner.classList.add('hidden');
+          infoBanner.classList.add('hidden');
+          if (mode === 'login') {
+            tabLogin.className = 'py-1.5 text-xs font-semibold rounded-md bg-white text-clinical-700 shadow-sm transition cursor-pointer';
+            tabSignup.className = 'py-1.5 text-xs font-medium rounded-md text-slate-600 hover:text-slate-900 transition cursor-pointer';
+            submitBtn.textContent = 'Iniciar Sesión';
+          } else {
+            tabSignup.className = 'py-1.5 text-xs font-semibold rounded-md bg-white text-clinical-700 shadow-sm transition cursor-pointer';
+            tabLogin.className = 'py-1.5 text-xs font-medium rounded-md text-slate-600 hover:text-slate-900 transition cursor-pointer';
+            submitBtn.textContent = 'Crear Cuenta';
+          }
+        };
+
+        tabLogin.addEventListener('click', () => setAuthMode('login'));
+        tabSignup.addEventListener('click', () => setAuthMode('signup'));
+
+        document.getElementById('form-auth').addEventListener('submit', async (e) => {
+          e.preventDefault();
+          if (!state.cloud.client) return;
+
+          errBanner.classList.add('hidden');
+          infoBanner.classList.add('hidden');
+          const email = document.getElementById('auth-email').value.trim();
+          const password = document.getElementById('auth-password').value;
+
+          submitBtn.disabled = true;
+          const prevLabel = submitBtn.textContent;
+          submitBtn.textContent = 'Procesando...';
+
+          try {
+            if (state.cloud.authMode === 'login') {
+              const { error } = await state.cloud.client.auth.signInWithPassword({ email, password });
+              if (error) throw error;
+              document.getElementById('form-auth').reset();
+            } else {
+              const { data, error } = await state.cloud.client.auth.signUp({ email, password });
+              if (error) throw error;
+              if (!data.session) {
+                infoBanner.textContent = 'Cuenta creada. Revise su correo electrónico para confirmar su cuenta y luego inicie sesión.';
+                infoBanner.classList.remove('hidden');
+                setAuthMode('login');
+              } else {
+                document.getElementById('form-auth').reset();
+                showToast('Cuenta creada e inicio de sesión exitoso.', 'success');
+              }
+            }
+          } catch (err) {
+            errBanner.textContent = translateAuthError(err.message);
+            errBanner.classList.remove('hidden');
+          } finally {
+            submitBtn.disabled = false;
+            submitBtn.textContent = prevLabel;
+          }
+        });
+
+        document.getElementById('btn-sync-now').addEventListener('click', () => {
+          DataStore.fetchAll({ silent: false });
+        });
+
+        document.getElementById('btn-migrate-local').addEventListener('click', migrateLocalToCloudAction);
+
+        document.getElementById('btn-logout').addEventListener('click', async () => {
+          if (!state.cloud.client) return;
+          unsubscribeRealtime();
+          await state.cloud.client.auth.signOut();
+          state.cloud.user = null;
+          state.records = [];
+          state.productivityRecords = [];
+          updateSessionHeaderUI();
+          renderAll();
+          showAuthOverlay(true);
+          setCloudStatusUI('local', 'Sesión cerrada');
+          showToast('Sesión cerrada correctamente.', 'info');
+        });
+      }
+
+      async function initCloudConnection() {
+        const cfg = window.KAIZENQ_CONFIG || {};
+        const url = String(cfg.SUPABASE_URL || '').trim();
+        const key = String(cfg.SUPABASE_ANON_KEY || '').trim();
+
+        const configured = Boolean(
+          url && key &&
+          /^https?:\/\//i.test(url) &&
+          !url.includes('TU-PROYECTO') &&
+          !key.includes('TU_CLAVE') &&
+          window.supabase && typeof window.supabase.createClient === 'function'
+        );
+
+        if (!configured) {
+          state.cloud.enabled = false;
+          setCloudStatusUI('local', 'Modo Local');
+          updateSessionHeaderUI();
+          await DataStore.fetchAll();
+          return;
+        }
+
+        state.cloud.enabled = true;
+        state.cloud.client = window.supabase.createClient(url, key);
+
+        const handleSession = async (session) => {
+          const prevUserId = state.cloud.user ? state.cloud.user.id : null;
+          state.cloud.user = session ? session.user : null;
+          updateSessionHeaderUI();
+
+          if (state.cloud.user) {
+            showAuthOverlay(false);
+            if (prevUserId !== state.cloud.user.id) {
+              await DataStore.fetchAll({ silent: false, checkMigration: true });
+              subscribeRealtime();
+            }
+          } else {
+            unsubscribeRealtime();
+            state.records = [];
+            state.productivityRecords = [];
+            renderAll();
+            setCloudStatusUI('local', 'Requiere acceso');
+            showAuthOverlay(true);
+          }
+        };
+
+        const { data } = await state.cloud.client.auth.getSession();
+        await handleSession(data ? data.session : null);
+
+        state.cloud.client.auth.onAuthStateChange((_event, session) => {
+          handleSession(session);
         });
       }
 
       /* ---------------- BOOTSTRAP ---------------- */
       function init() {
-        state.records = loadRecordsFromStorage();
-        state.productivityRecords = loadProductivityFromStorage();
         populateStaticSelects();
         initRegisterFormDefaults();
         initProductivityFormDefaults();
         bindEvents();
         bindOeeEvents();
-        renderAll();
+        bindCloudAuthEvents();
+        initCloudConnection();
       }
 
       document.addEventListener('DOMContentLoaded', init);
